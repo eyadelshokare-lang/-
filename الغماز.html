@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>الغمّازة 😉</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{--bg:#0f0b14;--card:#1c1524;--card2:#271d33;--txt:#f3eefb;--mut:#a497b8;--acc:#ff4f8b;--acc2:#7c5cff;--ok:#3ddc97;--bad:#ff5a5a}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font-family:"Segoe UI",Tahoma,system-ui,sans-serif;min-height:100%}
+  body{user-select:none;-webkit-user-select:none}
+  #app{max-width:520px;margin:0 auto;padding:18px 16px 120px}
+  h1{font-size:40px;margin:22px 0 4px;text-align:center}
+  .sub{color:var(--mut);text-align:center;margin:0 0 26px}
+  .card{background:var(--card);border-radius:18px;padding:16px;margin:12px 0}
+  input{width:100%;padding:14px;border-radius:12px;border:2px solid var(--card2);background:var(--card2);color:var(--txt);font-size:18px;outline:none;text-align:center}
+  input:focus{border-color:var(--acc2)}
+  button{font-family:inherit;font-size:18px;font-weight:700;border:0;border-radius:14px;padding:14px;width:100%;cursor:pointer;color:#fff;background:var(--acc2);margin-top:10px}
+  button.pink{background:var(--acc)}
+  button.ghost{background:var(--card2);color:var(--txt)}
+  button:disabled{opacity:.4}
+  .row{display:flex;gap:10px}.row>*{flex:1}
+  .code{font-size:52px;letter-spacing:10px;text-align:center;font-weight:800;color:var(--acc);direction:ltr}
+  .muted{color:var(--mut);font-size:14px}
+  .center{text-align:center}
+  ul.pl{list-style:none;padding:0;margin:0}
+  ul.pl li{padding:10px 12px;border-radius:10px;background:var(--card2);margin:6px 0;display:flex;justify-content:space-between}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .tile{background:var(--card2);border-radius:14px;padding:16px 8px;text-align:center;font-size:17px;font-weight:700;border:3px solid transparent;min-height:64px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px}
+  .tile.sel{border-color:var(--acc)}
+  .tile.dead{opacity:.35;text-decoration:line-through}
+  .tile.off{opacity:.55}
+  .tile small{font-weight:400;color:var(--mut);font-size:12px}
+  .role{background:linear-gradient(135deg,#2b1f3d,#1c1524);border-radius:18px;padding:22px;text-align:center;border:2px dashed #4a3a63;touch-action:none}
+  .role .big{font-size:34px;font-weight:800;margin:6px 0}
+  .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px 18px;background:linear-gradient(transparent,var(--bg) 30%)}
+  .bar .in{max-width:520px;margin:0 auto}
+  .log{font-size:14px;color:var(--mut);line-height:1.9}
+  .ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;z-index:50;text-align:center;padding:24px}
+  .ov.wink{background:rgba(120,0,40,.96)}
+  .ov.death{background:rgba(0,0,0,.92);pointer-events:none;animation:fade 2.6s forwards}
+  .ov .huge{font-size:84px}
+  .ov .t{font-size:30px;font-weight:800;margin:8px 0}
+  @keyframes fade{0%,70%{opacity:1}100%{opacity:0}}
+  .toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#000c;padding:10px 18px;border-radius:30px;z-index:60;font-size:15px;max-width:90%}
+  .banner{font-size:30px;font-weight:800;text-align:center;margin:20px 0 6px}
+  details summary{cursor:pointer;color:var(--acc2);font-weight:700}
+  .err{color:var(--bad);text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="fx"></div>
+<script>
+// ================= إعدادات =================
+const PREFIX = 'ghammaza-eg-v2-';
+const MIN_PLAYERS = 3;
+const MAX_PLAYERS = 20;
+
+// ================= أدوات =================
+const app = document.getElementById('app');
+const fx = document.getElementById('fx');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function store(k, v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v);}catch(e){ return null; } }
+function myPid(){
+  let id; try{ id = sessionStorage.getItem('ghmz_pid'); }catch(e){}
+  if(!id){ id = Math.random().toString(36).slice(2,10); try{ sessionStorage.setItem('ghmz_pid', id);}catch(e){} }
+  return id;
+}
+
+// ================= حالة عامة =================
+const ME = myPid();
+let myName = store('ghmz_name') || '';
+let peer = null, isHost = false, hostConn = null;
+let screen = 'home', errMsg = '', roomCode = '';
+let S = null, revealing = false;
+
+// ================= منطق الهوست =================
+const G = {phase:'lobby', players:[], ghammaz:null, winked:{}, order:[], winner:null, round:0};
+const conns = {};
+function hp(id){ return G.players.find(p => p.id === id); }
+
+function viewFor(id){
+  return {
+    phase:G.phase, code:roomCode, hostId:ME, round:G.round,
+    players:G.players.map(p => ({id:p.id, name:p.name, online:p.online, winked:!!G.winked[p.id]})),
+    order:G.order.slice(), winner:G.winner,
+    ghammaz: G.phase === 'end' ? G.ghammaz : null,
+    me:{ isGhammaz: G.phase !== 'lobby' && id === G.ghammaz }
+  };
+}
+function deliver(id, msg){
+  if(id === ME){ onMessage(msg); return; }
+  const c = conns[id]; if(c && c.open){ try{ c.send(msg); }catch(e){} }
+}
+function broadcast(){ G.players.forEach(p => deliver(p.id, {t:'state', s:viewFor(p.id)})); }
+function toAll(msg){ G.players.forEach(p => deliver(p.id, msg)); }
+
+function hostJoin(id, name, conn){
+  let p = hp(id);
+  if(!p){
+    if(G.phase !== 'lobby'){ if(conn) conn.send({t:'err', m:'الجولة بدأت. استنى لحد ما تخلص وادخل تاني.'}); return; }
+    if(G.players.filter(q => q.online).length >= MAX_PLAYERS){ if(conn) conn.send({t:'err', m:'الأوضة مليانة (' + MAX_PLAYERS + ' لاعب) 😅'}); return; }
+    p = {id, name:String(name||'لاعب').slice(0,16), online:true};
+    G.players.push(p);
+    if(conn) conns[id] = conn;
+    broadcast();
+    if(id !== ME) toAll({t:'toast', m:'👋 ' + p.name + ' دخل'});
+    return;
+  } else { p.online = true; if(name) p.name = String(name).slice(0,16); }
+  if(conn) conns[id] = conn;
+  broadcast();
+}
+
+function hostStart(){
+  G.players = G.players.filter(p => p.online);
+  if(G.players.length < MIN_PLAYERS) return;
+  G.ghammaz = G.players[Math.floor(Math.random() * G.players.length)].id;
+  G.winked = {}; G.order = []; G.winner = null;
+  G.phase = 'play'; G.round++;
+  broadcast();
+}
+function endGame(w){ G.winner = w; G.phase = 'end'; broadcast(); }
+
+function hostAct(from, a){
+  if(!a) return;
+  if(a.k === 'start' && from === ME && G.phase === 'lobby') return hostStart();
+  if(a.k === 'again' && from === ME && G.phase === 'end'){ G.phase = 'lobby'; G.winner = null; G.players = G.players.filter(p=>p.online); return broadcast(); }
+  if(a.k === 'reveal' && from === ME && G.phase === 'play') return endGame('revealed');
+  if(G.phase !== 'play') return;
+
+  if(a.k === 'winked'){
+    const p = hp(from);
+    if(!p || G.winked[from]) return;
+    G.winked[from] = true; G.order.push(p.name);
+    toAll({t:'death', id:from, name:p.name});   // نفس الرسالة بالظبط سواء غمّاز أو لأ
+    // لو كل اللي مش غمّازين اتغمزلهم، الغمّاز كسب
+    const left = G.players.filter(q => q.id !== G.ghammaz && !G.winked[q.id]).length;
+    if(left === 0) return endGame('ghammaz');
+    broadcast();
+  }
+}
+
+// ================= الشبكة =================
+function randCode(){ const L='ABCDEFGHJKLMNPQRSTUVWXYZ'; let s=''; for(let i=0;i<4;i++) s+=L[Math.floor(Math.random()*L.length)]; return s; }
+
+function createRoom(){
+  if(!saveName()) return;
+  if(typeof Peer === 'undefined'){ errMsg = 'مقدرتش أحمّل مكتبة الاتصال. اتأكد إن النت شغال.'; return render(); }
+  screen = 'connecting'; render(); startTimeout();
+  roomCode = randCode();
+  peer = new Peer(PREFIX + roomCode);
+  peer.on('open', () => {
+    isHost = true;
+    hostJoin(ME, myName, null);
+    screen = 'game';
+    history.replaceState(null, '', location.pathname + '?room=' + roomCode);
+  });
+  peer.on('connection', conn => {
+    conn.on('data', d => {
+      if(!d || typeof d !== 'object') return;
+      if(d.t === 'join'){ conn._pid = String(d.id).slice(0,20); hostJoin(conn._pid, d.name, conn); }
+      else if(d.t === 'act' && conn._pid) hostAct(conn._pid, d.a);
+    });
+    conn.on('close', () => { const p = hp(conn._pid); if(p && conns[p.id] === conn){ p.online = false; broadcast(); } });
+  });
+  peer.on('error', e => {
+    if(e.type === 'unavailable-id'){ peer.destroy(); return createRoom(); }
+    errMsg = 'حصلت مشكلة في الاتصال (' + e.type + ')'; render();
+  });
+  peer.on('disconnected', () => { try{ peer.reconnect(); }catch(e){} });
+}
+
+function joinRoom(code){
+  if(!saveName()) return;
+  code = (code || '').trim().toUpperCase();
+  if(code.length !== 4){ errMsg = 'الكود لازم يبقى 4 حروف'; return render(); }
+  if(typeof Peer === 'undefined'){ errMsg = 'مقدرتش أحمّل مكتبة الاتصال. اتأكد إن النت شغال.'; return render(); }
+  roomCode = code; screen = 'connecting'; errMsg = ''; render(); startTimeout();
+  if(peer) try{ peer.destroy(); }catch(e){}
+  peer = new Peer();
+  peer.on('open', () => {
+    hostConn = peer.connect(PREFIX + roomCode, {reliable:true});
+    hostConn.on('open', () => {
+      hostConn.send({t:'join', id:ME, name:myName});
+      history.replaceState(null, '', location.pathname + '?room=' + roomCode);
+    });
+    hostConn.on('data', onMessage);
+    hostConn.on('close', () => { screen = 'lost'; render(); });
+  });
+  peer.on('error', e => {
+    screen = 'home';
+    errMsg = e.type === 'peer-unavailable' ? 'مفيش أوضة بالكود ده، أو صاحبها قفلها.' : 'حصلت مشكلة في الاتصال (' + e.type + ')';
+    render();
+  });
+}
+
+let connTimer = null;
+function startTimeout(){
+  clearTimeout(connTimer);
+  connTimer = setTimeout(() => {
+    if(screen !== 'connecting') return;
+    try{ peer && peer.destroy(); }catch(e){}
+    screen = 'home';
+    errMsg = 'الاتصال اتأخر أوي 😕 لو فاتح اللعبة من جوه شاشة المعاينة في Claude فهي مش هتشتغل هناك. افتحها من لينك GitHub Pages في متصفح عادي (كروم/سفاري).';
+    render();
+  }, 12000);
+}
+
+function act(a){
+  if(isHost) hostAct(ME, a);
+  else if(hostConn && hostConn.open) hostConn.send({t:'act', a});
+}
+
+// ================= استقبال الرسايل =================
+function onMessage(m){
+  if(!m || typeof m !== 'object') return;
+  if(m.t === 'state'){ S = m.s; screen = 'game'; render(); }
+  else if(m.t === 'death'){
+    if(m.id === ME) return;
+    fx.innerHTML = '<div class="ov death"><div class="huge">😵</div><div class="t">' + esc(m.name) + ' اتغمزله!</div></div>';
+    try{ navigator.vibrate && navigator.vibrate(150); }catch(e){}
+    setTimeout(() => { fx.innerHTML = ''; }, 2600);
+  }
+  else if(m.t === 'toast') toast(m.m);
+  else if(m.t === 'err'){ screen = 'home'; errMsg = m.m; render(); }
+}
+function toast(t){
+  const d = document.createElement('div'); d.className = 'toast'; d.textContent = t;
+  document.body.appendChild(d); setTimeout(() => d.remove(), 2500);
+}
+
+// ================= الواجهة =================
+function saveName(){
+  const el = document.getElementById('name');
+  if(el) myName = el.value.trim().slice(0,16);
+  if(!myName){ errMsg = 'اكتب اسمك الأول'; render(); return false; }
+  store('ghmz_name', myName); errMsg = ''; return true;
+}
+
+function render(){
+  if(screen === 'home') return renderHome();
+  if(screen === 'connecting') return app.innerHTML = '<h1>⏳</h1><p class="sub">بيوصل...</p><button class="ghost" onclick="location.href=location.pathname">إلغاء</button>';
+  if(screen === 'lost') return app.innerHTML = '<h1>📡</h1><p class="sub">الاتصال بصاحب الأوضة اتقطع.</p><button onclick="location.reload()">حاول تاني</button>';
+  if(!S) return app.innerHTML = '<h1>⏳</h1><p class="sub">بيوصل...</p>';
+  if(S.phase === 'lobby') return renderLobby();
+  if(S.phase === 'play') return renderPlay();
+  if(S.phase === 'end') return renderEnd();
+}
+
+function renderHome(){
+  const urlRoom = new URLSearchParams(location.search).get('room') || '';
+  app.innerHTML = `
+    <h1>الغمّازة 😉</h1>
+    <p class="sub">الموبايل بدل الورق، والغمز في الحقيقة</p>
+    <div class="card"><input id="name" placeholder="اسمك" maxlength="16" value="${esc(myName)}"></div>
+    <div class="card">
+      <input id="code" placeholder="كود الأوضة" maxlength="4" value="${esc(urlRoom)}" style="direction:ltr;letter-spacing:6px;text-transform:uppercase">
+      <button onclick="joinRoom(document.getElementById('code').value)">ادخل الأوضة</button>
+    </div>
+    <div class="center muted">أو</div>
+    <button class="pink" onclick="createRoom()">اعمل أوضة جديدة</button>
+    ${errMsg ? `<div class="err">${esc(errMsg)}</div>` : ''}
+    ${rulesHtml()}`;
+}
+
+function rulesHtml(){
+  return `<div class="card"><details><summary>إزاي بتتلعب</summary><div class="log">
+    • كل واحد يدوس مطوّل على الكارت عشان يعرف هو <b>غمّاز</b> ولا لأ.<br>
+    • الغمّاز بيغمز للناس <b>في الحقيقة</b> بعينه من غير ما حد ياخد باله.<br>
+    • اللي يتغمزله يدوس <b>"اتغمزلي"</b>، والكل يشوف إنه اتغمزله ويطلع من اللعب.<br>
+    • الغمّاز عنده نفس الزرار، وممكن يدوسه عشان يبعد الشك عن نفسه 😏<br>
+    • لما تحسوا إنكم عرفتوا الغمّاز، صاحب الأوضة يدوس "اكشف الغمّاز".<br>
+    • لو كل الناس اتغمزلها، الغمّاز كسب.
+  </div></details></div>`;
+}
+
+function renderLobby(){
+  const host = S.hostId === ME;
+  const online = S.players.filter(p => p.online);
+  const link = location.origin + location.pathname + '?room=' + S.code;
+  app.innerHTML = `
+    <p class="sub" style="margin:10px 0 0">كود الأوضة</p>
+    <div class="code">${esc(S.code)}</div>
+    <button class="ghost" onclick="shareLink('${esc(link)}')">📤 ابعت اللينك لصحابك</button>
+    <div class="card">
+      <div class="muted" style="margin-bottom:6px">اللاعبين (${online.length}/${MAX_PLAYERS})</div>
+      <ul class="pl">${S.players.map(p => `<li><span>${esc(p.name)}${p.id===ME?' (انت)':''}</span><span>${p.id===S.hostId?'👑':''}${p.online?'':' 📴'}</span></li>`).join('')}</ul>
+    </div>
+    ${host
+      ? `<button class="pink" onclick="act({k:'start'})" ${online.length < MIN_PLAYERS ? 'disabled' : ''}>وزّع الأدوار</button>
+         ${online.length < MIN_PLAYERS ? `<p class="center muted">محتاجين ${MIN_PLAYERS} لاعبين على الأقل</p>` : ''}
+         <p class="center muted">⚠️ متقفلش الصفحة دي. الأوضة شغالة من موبايلك.</p>`
+      : `<p class="center muted">مستنيين صاحب الأوضة يوزّع الأدوار...</p>`}
+    ${rulesHtml()}`;
+}
+
+function shareLink(link){
+  if(navigator.share){ navigator.share({title:'الغمّازة 😉', text:'تعالى العب معانا الغمّازة!', url:link}).catch(()=>{}); return; }
+  try{ navigator.clipboard.writeText(link).then(() => toast('اتنسخ اللينك ✅')); }catch(e){ toast(link); }
+}
+
+function renderPlay(){
+  const me = S.players.find(p => p.id === ME);
+  const host = S.hostId === ME;
+  const winkedMe = me && me.winked;
+  const g = S.me.isGhammaz;
+  const alive = S.players.filter(p => !p.winked);
+  const out = S.players.filter(p => p.winked);
+
+  app.innerHTML = `
+    <div class="role" data-hold="1">
+      ${revealing
+        ? (g ? `<div class="big" style="font-size:60px">😉</div><div class="big" style="color:var(--acc)">انت الغمّاز!</div><div class="muted">غمّز للناس من غير ما حد ياخد بالك</div>`
+             : `<div class="big" style="font-size:60px">🙂</div><div class="big" style="color:var(--ok)">انت مش غمّاز</div><div class="muted">خلي بالك من الغمّاز!</div>`)
+        : `<div class="big">🃏</div><div class="muted">اضغط واستمر ضاغط عشان تشوف ورقتك<br>وخبّي الشاشة عن اللي جنبك</div>`}
+    </div>
+
+    ${winkedMe
+      ? `<div class="card center"><div style="font-size:44px">😵</div><b>انت خرجت</b><br><span class="muted">اسكت ومتقولش مين غمزلك 🤫</span></div>`
+      : `<button class="pink" style="font-size:24px;padding:22px" onclick="iWasWinked()">😵 اتغمزلي</button>`}
+
+    <div class="card">
+      <div class="muted" style="margin-bottom:6px">لسه في اللعب (${alive.length})</div>
+      <div class="grid">${alive.map(p => `<div class="tile ${p.online?'':'off'}"><span>${esc(p.name)}${p.id===ME?' (انت)':''}</span>${p.online?'':'<small>📴</small>'}</div>`).join('')}</div>
+    </div>
+    ${out.length ? `<div class="card"><div class="muted" style="margin-bottom:6px">اتغمزلهم (${out.length})</div>
+      <div class="log">${S.order.map((n,i) => (i+1) + '. 😵 ' + esc(n)).join('<br>')}</div></div>` : ''}
+
+    ${host ? `<button class="ghost" onclick="if(confirm('تكشف الغمّاز وتنهي الجولة؟')) act({k:'reveal'})">🔍 اكشف الغمّاز</button>` : ''}`;
+}
+
+function iWasWinked(){
+  if(!confirm('متأكد إنك اتغمزلك؟')) return;
+  act({k:'winked'});
+}
+
+function renderEnd(){
+  const g = S.players.find(p => p.id === S.ghammaz);
+  const host = S.hostId === ME;
+  app.innerHTML = `
+    <div class="banner">${S.winner === 'ghammaz' ? '😉 الغمّاز كسب!<br><span style="font-size:18px">غمز للكل</span>' : '🔍 الغمّاز اتكشف!'}</div>
+    <p class="sub" style="font-size:22px">الغمّاز كان: <b style="color:var(--acc)">${esc(g ? g.name : '?')}</b></p>
+    ${S.order.length ? `<div class="card log"><div class="muted">اللي اتغمزلهم:</div>${S.order.map((n,i) => (i+1) + '. 😵 ' + esc(n)).join('<br>')}</div>` : ''}
+    ${host ? `<button class="pink" onclick="act({k:'again'})">🔁 جولة جديدة</button>` : `<p class="center muted">مستنيين صاحب الأوضة يبدأ جولة جديدة...</p>`}`;
+}
+
+// اضغط واستمر ضاغط عشان تشوف الورقة
+document.addEventListener('pointerdown', e => { if(e.target.closest('[data-hold]')){ revealing = true; render(); } });
+['pointerup','pointercancel'].forEach(ev => document.addEventListener(ev, () => { if(revealing){ revealing = false; render(); } }));
+window.addEventListener('blur', () => { if(revealing){ revealing = false; render(); } });
+document.addEventListener('contextmenu', e => { if(e.target.closest('[data-hold]')) e.preventDefault(); });
+window.addEventListener('beforeunload', e => { if(isHost && S && S.phase === 'play'){ e.preventDefault(); e.returnValue = ''; } });
+
+render();
+</script>
+</body>
+</html>
